@@ -1,6 +1,6 @@
 # Worktree Sheriff: Evidence-Gated Cleanup
 
-**Status:** Draft for written-spec review; architecture approved
+**Status:** Approved for implementation
 
 **Date:** 2026-07-26
 
@@ -123,16 +123,18 @@ Each positional audit root is resolved before use:
 
 - If the root is a Git repository, audit that repository.
 - Otherwise, inspect only its immediate child directories and select valid Git
-  repositories.
+  repositories with at least one registered linked worktree.
 
 Version 1 does not descend recursively. This prevents a collection audit from
 mistaking linked worktrees, vendored repositories, or private nested histories
 for additional primary repositories. Multiple roots may be supplied when a
 deeper layout is intentional.
 
-Once a repository is selected, every worktree registered in its common Git
-directory is audited regardless of where the linked path resides. The
+Once a repository is selected, every linked worktree registered in its common
+Git directory is audited regardless of where the linked path resides. The
 repository root selects ownership; it does not limit worktree path location.
+A directly requested repository with no linked worktrees yields an empty,
+complete audit without contacting a remote.
 
 Duplicate repositories are collapsed by canonical common-Git-directory
 identity, not by spelling of the input path.
@@ -166,14 +168,14 @@ no worktree or branch deletion, not a network-free or metadata-free operation.
 
 ### 5.1 Production engine
 
-Dulwich 0.25 is the sole production Git semantics engine. The project pins:
+Dulwich 1.2 is the sole production Git semantics engine. The project pins:
 
 ```toml
-dulwich = ">=0.25,<0.26"
+dulwich = ">=1.2.12,<1.3"
 ```
 
 The Pixi lockfile records the exact resolved version. Dulwich is behind a small
-project-owned adapter because its public API is still evolving before 1.0.
+project-owned adapter so library changes remain confined to one boundary.
 
 The adapter owns:
 
@@ -215,7 +217,6 @@ adapter results with stable C Git behavior for:
 - worktree registration and lock state;
 - dirty and ignored status;
 - exact ancestry;
-- non-force worktree removal;
 - ref deletion and pruning.
 
 A contract disagreement fails the test suite. Production does not “fall back”
@@ -324,12 +325,15 @@ version 1 has no command-line “ignore this blocker” escape hatch.
 Cache traversal and disk sizing never follow symbolic links. The inventory
 records relative path, entry type, byte count, and a digest of the path/type
 set. Cache contents are not hashed because the classification declares them
-regenerable; the path/type set is revalidated before deletion.
+regenerable; the path/type set is revalidated before deletion. One filesystem
+traversal per worktree produces both disk size and ignored-cache inventory.
 
 Apply removes only allowlisted ignored payloads, leaf first, then calls
 Dulwich's worktree removal with `force=False`. A changed inventory, boundary
 escape, or newly introduced non-cache path stops the operation. No force API or
-force CLI flag exists.
+force CLI flag exists. Sheriff's immediately preceding payload revalidation is
+the authoritative cleanliness gate; version 1 does not claim that Dulwich
+independently repeats that proof inside its remover.
 
 ## 8. Local and remote branch association
 
@@ -618,7 +622,7 @@ Real temporary repositories cover:
 - local ancestry and divergent histories;
 - explicit and remote-default targets;
 - shallow and missing-object rejection;
-- non-force worktree removal and metadata pruning.
+- sheriff-gated worktree removal and metadata pruning.
 
 ### 15.3 Remote race tests
 
@@ -698,7 +702,7 @@ Version 1 is complete only when:
 - Unpushed work and dirty state are preservation guards even when a branch name
   appears in a merged listing.
 - Cleanup order maximizes recoverability: retain tips under content-addressed
-  recovery refs, remove the worktree under non-force checks, exact-delete
+  recovery refs, revalidate the payload, remove the worktree, exact-delete
   branches, then prune metadata.
 - Version 1 intentionally accumulates tiny recovery refs while reclaiming
   worktree payloads. Receipt pruning requires a separately designed policy.
