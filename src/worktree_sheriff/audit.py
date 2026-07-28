@@ -131,6 +131,17 @@ def _remote_branch_evidence(
     )
 
 
+def _is_target_branch(branch: Ref | None, target: Ref | None) -> bool:
+    if branch is None or target is None:
+        return False
+    if branch == target:
+        return True
+    remote_prefix = b"refs/remotes/origin/"
+    if target.startswith(remote_prefix):
+        return branch == Ref(b"refs/heads/" + target.removeprefix(remote_prefix))
+    return False
+
+
 def _observe_worktree(
     repo: Repo,
     repository: Path,
@@ -189,7 +200,7 @@ def _observe_worktree(
             detached=worktree.detached,
             locked=worktree.locked,
             missing=missing,
-            is_target_branch=bool(target.ref and worktree.branch == target.ref),
+            is_target_branch=_is_target_branch(worktree.branch, target.ref),
             has_submodules=has_submodules,
             local_ref_matches_head=_ref_matches_head(
                 repo,

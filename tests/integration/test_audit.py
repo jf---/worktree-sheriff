@@ -71,3 +71,29 @@ def test_missing_origin_is_candidate_blocker_not_collection_abort(
     ledger = audit_repository(repo, target=None, fetch=True)
 
     assert ledger.candidates[0].blockers == ("target-unresolved",)
+
+
+def test_remote_default_branch_is_never_a_candidate(tmp_path: Path) -> None:
+    repo = tmp_path / "repo"
+    linked = tmp_path / "linked"
+    repo.mkdir()
+    git(repo, "init", "-b", "main")
+    git(repo, "config", "user.name", "Test")
+    git(repo, "config", "user.email", "test@example.com")
+    (repo / "seed.txt").write_text("seed\n")
+    git(repo, "add", "seed.txt")
+    git(repo, "commit", "-m", "seed")
+    git(repo, "branch", "admin")
+    git(repo, "switch", "admin")
+    git(repo, "update-ref", "refs/remotes/origin/main", "main")
+    git(
+        repo,
+        "symbolic-ref",
+        "refs/remotes/origin/HEAD",
+        "refs/remotes/origin/main",
+    )
+    git(repo, "worktree", "add", str(linked), "main")
+
+    ledger = audit_repository(repo, target=None, fetch=False)
+
+    assert "target-branch" in ledger.candidates[0].blockers
