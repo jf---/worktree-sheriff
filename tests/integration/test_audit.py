@@ -95,5 +95,7 @@ def test_remote_default_branch_is_never_a_candidate(tmp_path: Path) -> None:
     git(repo, "worktree", "add", str(linked), "main")
 
     ledger = audit_repository(repo, target=None, fetch=False)
+    local_ledger = audit_repository(repo, target="main", fetch=False)
 
     assert "target-branch" in ledger.candidates[0].blockers
+    assert "target-branch" in local_ledger.candidates[0].blockers
