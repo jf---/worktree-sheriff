@@ -1,0 +1,31 @@
+site_name: Worktree Sheriff
+site_description: Evidence-gated cleanup for merged Git worktrees
+theme:
+  name: material
+  features:
+    - content.code.copy
+    - navigation.sections
+    - navigation.tracking
+plugins:
+  - search
+  - mkdocstrings:
+      handlers:
+        python:
+          options:
+            docstring_style: google
+            show_source: true
+markdown_extensions:
+  - admonition
+  - pymdownx.details
+  - pymdownx.highlight
+  - pymdownx.superfences
+nav:
+  - Overview: index.md
+  - Safety proof: safety.md
+  - Architecture: architecture.md
+  - Evidence: evidence.md
+  - CLI: cli.md
+  - Development: development.md
+  - API:
+      - Audit: api/audit.md
+      - Apply: api/apply.md

@@ -1,0 +1,117 @@
+[build-system]
+requires = ["hatchling>=1.27,<2"]
+build-backend = "hatchling.build"
+
+[project]
+name = "worktree-sheriff"
+version = "0.1.0"
+description = "Evidence-gated cleanup for merged Git worktrees"
+readme = "README.md"
+requires-python = ">=3.12,<3.13"
+dependencies = [
+  "dulwich>=1.2.12,<1.3",
+  "jsonschema>=4.25,<5",
+  "pydantic>=2.11,<3",
+  "rich>=14,<15",
+  "typer>=0.16,<1",
+]
+
+[project.scripts]
+worktree-sheriff = "worktree_sheriff.cli:app"
+
+[tool.pixi.workspace]
+channels = ["conda-forge"]
+platforms = ["osx-arm64", "linux-64"]
+
+[tool.pixi.dependencies]
+gh = ">=2.65"
+git = ">=2.45"
+python = "3.12.*"
+
+[tool.pixi.pypi-dependencies]
+worktree-sheriff = { path = ".", editable = true }
+build = ">=1.3,<2"
+coverage = ">=7.10,<8"
+hypothesis = ">=6.138,<7"
+mkdocs-material = ">=9.6,<10"
+mkdocstrings-python = ">=1.16,<2"
+mypy = ">=1.17,<2"
+pytest = ">=8.4,<9"
+pytest-cov = ">=6.2,<7"
+pytest-testmon = ">=2.1,<3"
+pytest-xdist = ">=3.8,<4"
+ruff = ">=0.12,<1"
+
+[tool.pixi.tasks]
+sheriff = "worktree-sheriff"
+test = "pytest -n auto"
+testmon = "pytest --testmon -n auto"
+lint = "ruff check ."
+format = "ruff format ."
+format-check = "ruff format --check ."
+typecheck = "mypy --strict src"
+coverage = "pytest -n auto --cov=worktree_sheriff --cov-report=term-missing --cov-fail-under=90"
+build = "python -m build"
+docs = "mkdocs build --strict"
+check = { depends-on = ["lint", "format-check", "typecheck", "test", "coverage", "build", "docs"] }
+
+[tool.pytest.ini_options]
+addopts = ["--strict-config", "--strict-markers"]
+testpaths = ["tests"]
+
+[tool.ruff]
+exclude = ["docs/superpowers"]
+line-length = 88
+target-version = "py312"
+
+[tool.ruff.lint]
+select = ["ALL"]
+ignore = [
+  "COM812",
+  "CPY001",
+  "D203",
+  "D213",
+  "D413",
+  "EM101",
+  "EM102",
+  "FBT002",
+  "TC001",
+  "TC003",
+  "TRY003",
+]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/**/*.py" = [
+  "D100",
+  "D101",
+  "D102",
+  "D103",
+  "D104",
+  "PLR2004",
+  "S101",
+  "S108",
+  "S603",
+  "S607",
+]
+
+[tool.ruff.format]
+docstring-code-format = true
+
+[tool.mypy]
+python_version = "3.12"
+strict = true
+packages = ["worktree_sheriff"]
+
+[tool.coverage.run]
+branch = true
+source = ["worktree_sheriff"]
+
+[tool.coverage.report]
+show_missing = true
+skip_covered = true
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/worktree_sheriff"]
+
+[tool.hatch.build.targets.sdist]
+include = ["src", "tests", "docs", "mkdocs.yml", "pyproject.toml"]
