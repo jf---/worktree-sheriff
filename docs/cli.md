@@ -13,8 +13,9 @@ symbolic remote default.
 
     Pruning keeps `refs/remotes/origin/HEAD`, as `git fetch --prune` does.
     Dulwich 1.2.12's own `prune=True` deletes it, because `HEAD` is never among
-    the advertised branches, so Sheriff fetches without it and prunes itself. Use an explicit target for a repository without
-`origin/HEAD`:
+    the advertised branches, so Sheriff fetches without it and prunes itself.
+
+Use an explicit target for a repository without `origin/HEAD`:
 
 ```bash
 pixi run sheriff audit /path/to/repo --target refs/heads/integration
