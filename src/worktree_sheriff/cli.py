@@ -9,9 +9,12 @@ from worktree_sheriff.apply import apply_ledger
 from worktree_sheriff.audit import audit_repository
 from worktree_sheriff.discovery import discover_repositories
 from worktree_sheriff.ledger import read, write
+from worktree_sheriff.park import park_one
+from worktree_sheriff.park_evidence import ParkOptions
+from worktree_sheriff.park_observe import observe_repository
 
 app = typer.Typer(
-    help="Audit and remove only evidence-proven Git worktrees.",
+    help="Audit, remove or park only evidence-proven Git worktrees.",
     no_args_is_help=True,
 )
 
@@ -56,3 +59,37 @@ def apply(
     )
     action = "removed" if execute else "validated"
     typer.echo(f"{action}: {', '.join(completed)}")
+
+
+# Seconds per hour, for the ``--idle-hours`` option.
+SECONDS_PER_HOUR = 3600
+
+
+@app.command()
+def park(
+    root: Annotated[Path, typer.Argument(exists=True, file_okay=False)],
+    owner: Annotated[str, typer.Option("--owner")],
+    idle_hours: Annotated[float, typer.Option("--idle-hours", min=0)] = 24.0,
+    execute: Annotated[bool, typer.Option("--execute")] = False,
+) -> None:
+    """Snapshot, push and remove worktrees; branches stay. Dry unless ``--execute``."""
+    options = ParkOptions.build(
+        owner=owner, idle_seconds=int(idle_hours * SECONDS_PER_HOUR)
+    )
+    for repo_path in discover_repositories(root):
+        for evidence in observe_repository(repo_path, options):
+            if not evidence.parkable:
+                detail = evidence.observation_error or ""
+                typer.echo(
+                    f"KEEP   {evidence.worktree_path} "
+                    f"{','.join(evidence.blockers)} {detail}".rstrip()
+                )
+                continue
+            if not execute:
+                typer.echo(f"PARK   {evidence.worktree_path} -> {evidence.remote_name}")
+                continue
+            outcome = park_one(repo_path, evidence, options)
+            typer.echo(
+                f"PARKED {outcome.worktree_path} {outcome.remote_name} "
+                f"{outcome.receipt_ref} {outcome.receipt_oid}"
+            )

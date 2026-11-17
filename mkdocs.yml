@@ -25,6 +25,7 @@ nav:
   - Architecture: architecture.md
   - Evidence: evidence.md
   - CLI: cli.md
+  - Park: park.md
   - Development: development.md
   - API:
       - Audit: api/audit.md

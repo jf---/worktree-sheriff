@@ -50,3 +50,7 @@ pixi run sheriff apply audit.json \
 
 Candidate IDs are copied from audit output. Unknown, duplicate, blocked, or
 drifted selections fail.
+
+## Park unmerged worktrees
+
+See [Park](park.md): snapshot, push to an owned remote, then remove.

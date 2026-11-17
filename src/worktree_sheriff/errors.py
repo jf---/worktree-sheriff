@@ -27,3 +27,19 @@ class RefRaceError(SheriffError):
 
 class CredentialHelperError(SheriffError):
     """Raised when Git's credential helper cannot authenticate HTTPS."""
+
+
+class GitCommandError(SheriffError):
+    """Raised when a Git CLI command exits non-zero."""
+
+
+class ParkPushError(SheriffError):
+    """Raised when the remote does not hold the pushed park receipt."""
+
+
+class ParkDriftError(SheriffError):
+    """Raised when a worktree changed between snapshot and removal."""
+
+
+class InvalidParkOptionsError(SheriffError):
+    """Raised when park options violate their invariants."""
