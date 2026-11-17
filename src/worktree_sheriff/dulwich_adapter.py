@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Iterator, Mapping
 from collections.abc import Set as AbstractSet
 from io import BytesIO
 from pathlib import Path
@@ -68,16 +68,19 @@ def fetch_origin(repo: Repo) -> tuple[Ref, ObjectID] | None:
     password: str | None = None
     if remote_url.startswith("https://"):
         username, password = credential_for(remote_url, Path(repo.path))
+    # Dulwich 1.2.12 ``prune=True`` also deletes ``refs/remotes/origin/HEAD``,
+    # which is never among the advertised branches; prune with git semantics.
     result = fetch(
         repo,
         "origin",
-        prune=True,
+        prune=False,
         quiet=True,
         operation="fetch",
         errstream=BytesIO(),
         username=username,
         password=password,
     )
+    _prune_origin_tracking_refs(repo, result.refs)
     remote_head = result.symrefs.get(Ref(b"HEAD"))
     if remote_head is None or not remote_head.startswith(b"refs/heads/"):
         return None
@@ -86,6 +89,30 @@ def fetch_origin(repo: Repo) -> tuple[Ref, ObjectID] | None:
         return None
     suffix = remote_head.removeprefix(b"refs/heads/")
     return Ref(b"refs/remotes/origin/" + suffix), remote_oid
+
+
+def _prune_origin_tracking_refs(
+    repo: Repo,
+    advertised: Mapping[Ref, ObjectID | None],
+) -> None:
+    """Delete origin tracking refs for branches the server no longer has."""
+    base = b"refs/remotes/origin/"
+    branches = {
+        name.removeprefix(b"refs/heads/")
+        for name in advertised
+        if name.startswith(b"refs/heads/")
+    }
+    for name in repo.refs.subkeys(Ref(base.rstrip(b"/"))):
+        if name == b"HEAD" or name in branches:
+            continue
+        ref = Ref(base + name)
+        oid = repo.refs.read_ref(ref)
+        if oid is None or oid.startswith(b"ref: "):
+            continue
+        if not repo.refs.remove_if_equals(
+            ref, ObjectID(oid), message=b"fetch: prune origin"
+        ):
+            raise RefRaceError(f"tracking ref changed during prune: {ref.decode()}")
 
 
 def delete_origin_ref(repo: Repo, ref: Ref, expected: ObjectID) -> None:

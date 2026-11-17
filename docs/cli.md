@@ -7,7 +7,13 @@ pixi run sheriff audit ~/Code/CADCAM
 ```
 
 This fetches `origin`, prunes stale remote-tracking refs, and resolves the
-symbolic remote default. Use an explicit target for a repository without
+symbolic remote default.
+
+!!! note
+
+    Pruning keeps `refs/remotes/origin/HEAD`, as `git fetch --prune` does.
+    Dulwich 1.2.12's own `prune=True` deletes it, because `HEAD` is never among
+    the advertised branches, so Sheriff fetches without it and prunes itself. Use an explicit target for a repository without
 `origin/HEAD`:
 
 ```bash
