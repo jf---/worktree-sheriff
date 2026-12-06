@@ -2,50 +2,44 @@
 
 from __future__ import annotations
 
+from concurrent.futures import ThreadPoolExecutor
 from hashlib import sha256
 from importlib.metadata import version
 from pathlib import Path
 from typing import TYPE_CHECKING, NamedTuple
 
-from dulwich.index import IndexEntry
 from dulwich.objects import ObjectID
 from dulwich.refs import Ref
-from dulwich.repo import Repo
 
 from worktree_sheriff.dulwich_adapter import (
+    WorktreeObservation,
     fetch_origin,
     is_ancestor,
     linked_worktrees,
+    observe_worktree,
     open_repository,
     resolve_target,
-    worktree_status,
 )
 from worktree_sheriff.errors import TargetResolutionError
 from worktree_sheriff.evidence import AuditLedger, BuildIdentity, CandidateEvidence
 from worktree_sheriff.ledger import seal
-from worktree_sheriff.payloads import scan_payload
 from worktree_sheriff.policy import decide
 
 if TYPE_CHECKING:
+    from dulwich.repo import Repo
     from dulwich.worktree import WorkTreeInfo
 
-
-GITLINK_MODE = 0o160000
-
-
-def _has_submodules(repo: Repo) -> bool:
-    return any(
-        isinstance(entry, IndexEntry) and entry.mode == GITLINK_MODE
-        for _, entry in repo.open_index().items()
-    )
-
-
-def _worktree_has_submodules(path: Path) -> bool:
-    repo = Repo(str(path))
-    try:
-        return _has_submodules(repo)
-    finally:
-        repo.close()
+# Worktree observations are file-system bound; threads overlap their I/O.
+MAX_OBSERVATION_WORKERS = 8
+MISSING = WorktreeObservation(
+    staged=(),
+    unstaged=(),
+    untracked=(),
+    allowlisted=(),
+    unknown_ignored=(),
+    disk_bytes=0,
+    has_submodules=False,
+)
 
 
 def _candidate_id(repo_path: Path, branch_ref: str | None) -> str:
@@ -142,32 +136,26 @@ def _is_target_branch(branch: Ref | None, target: Ref | None) -> bool:
     return False
 
 
-def _observe_worktree(
+def _is_missing(worktree: WorkTreeInfo) -> bool:
+    return not Path(worktree.path).resolve().is_dir() or worktree.prunable
+
+
+def _observe_tree(worktree: WorkTreeInfo) -> WorktreeObservation | None:
+    """Observe one worktree's files; ``None`` when it is missing or prunable."""
+    if _is_missing(worktree):
+        return None
+    return observe_worktree(Path(worktree.path).resolve())
+
+
+def _candidate(
     repo: Repo,
     repository: Path,
     worktree: WorkTreeInfo,
+    observation: WorktreeObservation | None,
     target: ResolvedTarget,
 ) -> CandidateEvidence:
     path = Path(worktree.path).resolve()
-    missing = not path.is_dir() or worktree.prunable
-    if missing:
-        has_submodules = False
-        staged: tuple[str, ...] = ()
-        unstaged: tuple[str, ...] = ()
-        untracked: tuple[str, ...] = ()
-        unknown_ignored: tuple[str, ...] = ()
-        allowlisted_cache: tuple[str, ...] = ()
-        disk_bytes = 0
-    else:
-        has_submodules = _worktree_has_submodules(path)
-        status = worktree_status(path)
-        payload = scan_payload(path, frozenset(status.ignored))
-        staged = status.staged
-        unstaged = status.unstaged
-        untracked = status.untracked
-        unknown_ignored = payload.unknown_ignored
-        allowlisted_cache = payload.allowlisted
-        disk_bytes = payload.disk_bytes
+    observed = observation or MISSING
     branch_ref = worktree.branch.decode() if worktree.branch else None
     head_oid = worktree.head.decode() if worktree.head else None
     remote_ref, remote_oid, remote_is_ancestor = _remote_branch_evidence(
@@ -192,22 +180,22 @@ def _observe_worktree(
                 and worktree.head
                 and is_ancestor(repo, worktree.head, target.oid)
             ),
-            staged=staged,
-            unstaged=unstaged,
-            untracked=untracked,
-            unknown_ignored=unknown_ignored,
-            allowlisted_cache=allowlisted_cache,
+            staged=observed.staged,
+            unstaged=observed.unstaged,
+            untracked=observed.untracked,
+            unknown_ignored=observed.unknown_ignored,
+            allowlisted_cache=observed.allowlisted,
             detached=worktree.detached,
             locked=worktree.locked,
-            missing=missing,
+            missing=observation is None,
             is_target_branch=_is_target_branch(worktree.branch, target.ref),
-            has_submodules=has_submodules,
+            has_submodules=observed.has_submodules,
             local_ref_matches_head=_ref_matches_head(
                 repo,
                 worktree.branch,
                 worktree.head,
             ),
-            disk_bytes=disk_bytes,
+            disk_bytes=observed.disk_bytes,
         )
     )
 
@@ -245,9 +233,12 @@ def audit_repository(
             )
         )
     resolved_target = _resolve_audit_target(repo, target, fetch=fetch)
+    workers = min(MAX_OBSERVATION_WORKERS, len(worktrees))
+    with ThreadPoolExecutor(max_workers=workers) as pool:
+        observations = tuple(pool.map(_observe_tree, worktrees))
     candidates = tuple(
-        _observe_worktree(repo, repository, worktree, resolved_target)
-        for worktree in worktrees
+        _candidate(repo, repository, worktree, observation, resolved_target)
+        for worktree, observation in zip(worktrees, observations, strict=True)
     )
     return seal(
         AuditLedger.create(

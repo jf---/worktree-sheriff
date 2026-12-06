@@ -1,6 +1,8 @@
 from pathlib import Path
 from subprocess import run
 
+import pytest
+
 from worktree_sheriff.audit import audit_repository
 
 
@@ -75,3 +77,26 @@ def test_fetch_prunes_stale_tracking_refs_but_keeps_origin_head(
         capture_output=True,
     )
     assert stale.returncode != 0
+
+
+def test_unreachable_ssh_origin_is_unresolved_not_a_hang(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.delenv("GIT_SSH_COMMAND", raising=False)
+    monkeypatch.delenv("GIT_SSH", raising=False)
+    repo = tmp_path / "repo"
+    linked = tmp_path / "linked"
+    repo.mkdir()
+    git(repo, "init", "-b", "main")
+    git(repo, "config", "user.name", "Test")
+    git(repo, "config", "user.email", "test@example.com")
+    (repo / "seed").write_text("seed\n")
+    git(repo, "add", "seed")
+    git(repo, "commit", "-m", "seed")
+    git(repo, "remote", "add", "origin", "git@unreachable.invalid:o/r.git")
+    git(repo, "branch", "done")
+    git(repo, "worktree", "add", str(linked), "done")
+
+    ledger = audit_repository(repo, target=None, fetch=True)
+
+    assert ledger.candidates[0].blockers == ("target-unresolved",)

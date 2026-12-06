@@ -32,6 +32,12 @@ pixi run sheriff audit /path/to/repo \
 Use `--no-fetch` only for controlled offline evidence; apply still rejects any
 state that differs.
 
+Collections are audited several repositories at a time:
+
+```bash
+pixi run sheriff audit ~/Code/CADCAM --jobs 8
+```
+
 ## Preflight an apply
 
 Omitting `--execute` is a dry preflight:

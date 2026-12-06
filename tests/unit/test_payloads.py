@@ -1,28 +1,33 @@
-from pathlib import Path
+from pathlib import PurePosixPath
 
-from worktree_sheriff.payloads import is_allowlisted_cache, scan_payload
+import pytest
 
-
-def test_cache_allowlist_is_narrow() -> None:
-    assert is_allowlisted_cache(Path(".pixi/cache/item"))
-    assert is_allowlisted_cache(Path("src/__pycache__/module.pyc"))
-    assert not is_allowlisted_cache(Path("site/index.html"))
-    assert not is_allowlisted_cache(Path(".env"))
+from worktree_sheriff.payloads import is_allowlisted_cache
 
 
-def test_payload_scan_measures_and_separates_ignored_paths(tmp_path: Path) -> None:
-    cache = tmp_path / "__pycache__"
-    cache.mkdir()
-    (cache / "module.pyc").write_bytes(b"cache")
-    site = tmp_path / "site"
-    site.mkdir()
-    (site / "index.html").write_bytes(b"result")
+@pytest.mark.parametrize(
+    "path",
+    [
+        ".pixi/cache/item",
+        ".pixi/",
+        "src/__pycache__/module.pyc",
+        "src/pkg/__pycache__/",
+        "src/module.pyc",
+        "dir.pyo/",
+    ],
+)
+def test_regenerable_caches_are_allowlisted(path: str) -> None:
+    assert is_allowlisted_cache(path)
 
-    scan = scan_payload(
-        tmp_path,
-        frozenset({"__pycache__/module.pyc", "site/index.html"}),
-    )
 
-    assert scan.disk_bytes == len(b"cache") + len(b"result")
-    assert scan.allowlisted == ("__pycache__/module.pyc",)
-    assert scan.unknown_ignored == ("site/index.html",)
+@pytest.mark.parametrize(
+    "path",
+    ["site/index.html", "build/", ".env", ".pyc", "docs/.pixi/item", ""],
+)
+def test_everything_else_is_not(path: str) -> None:
+    assert not is_allowlisted_cache(path)
+
+
+def test_pure_paths_are_accepted() -> None:
+    assert is_allowlisted_cache(PurePosixPath(".pixi/cache/item"))
+    assert not is_allowlisted_cache(PurePosixPath("site/index.html"))

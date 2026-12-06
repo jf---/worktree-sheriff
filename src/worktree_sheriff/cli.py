@@ -1,5 +1,6 @@
 """Command-line interface for Worktree Sheriff."""
 
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Annotated
 
@@ -8,6 +9,7 @@ import typer
 from worktree_sheriff.apply import apply_ledger
 from worktree_sheriff.audit import audit_repository
 from worktree_sheriff.discovery import discover_repositories
+from worktree_sheriff.evidence import AuditLedger
 from worktree_sheriff.ledger import read, write
 from worktree_sheriff.park import park_one
 from worktree_sheriff.park_evidence import ParkOptions
@@ -25,21 +27,30 @@ def audit(
     target: Annotated[str | None, typer.Option("--target")] = None,
     output: Annotated[Path | None, typer.Option("--output")] = None,
     fetch: Annotated[bool, typer.Option("--fetch/--no-fetch")] = True,
+    jobs: Annotated[int, typer.Option("--jobs", min=1)] = 4,
 ) -> None:
     """Audit linked worktrees without mutation."""
     repositories = discover_repositories(repository)
     if output and len(repositories) != 1:
         raise typer.BadParameter("--output requires one direct repository")
-    for repo_path in repositories:
-        ledger = audit_repository(repo_path, target=target, fetch=fetch)
-        if output:
-            write(ledger, output)
-        for candidate in ledger.candidates:
-            verdict = "REMOVE" if candidate.removable else "KEEP"
-            typer.echo(
-                f"{verdict:6} {candidate.candidate_id} "
-                f"{candidate.worktree_path} {','.join(candidate.blockers)}"
-            )
+    with ThreadPoolExecutor(max_workers=jobs) as pool:
+        ledgers = pool.map(
+            lambda repo_path: audit_repository(repo_path, target=target, fetch=fetch),
+            repositories,
+        )
+        for ledger in ledgers:
+            _echo_ledger(ledger, output)
+
+
+def _echo_ledger(ledger: AuditLedger, output: Path | None) -> None:
+    if output:
+        write(ledger, output)
+    for candidate in ledger.candidates:
+        verdict = "REMOVE" if candidate.removable else "KEEP"
+        typer.echo(
+            f"{verdict:6} {candidate.candidate_id} "
+            f"{candidate.worktree_path} {','.join(candidate.blockers)}"
+        )
 
 
 @app.command()

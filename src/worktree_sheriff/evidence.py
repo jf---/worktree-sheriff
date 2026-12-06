@@ -84,7 +84,7 @@ class CandidateEvidence(EvidenceModel):
 class AuditLedger(EvidenceModel):
     """Canonical result of a repository audit."""
 
-    schema_version: str = "worktree-sheriff.audit.v1"
+    schema_version: str = "worktree-sheriff.audit.v2"
     created_at: datetime
     build: BuildIdentity
     repository_path: str = ""

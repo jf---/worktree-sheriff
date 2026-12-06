@@ -2,17 +2,25 @@
 
 from __future__ import annotations
 
+import os
 from collections.abc import Callable, Iterator, Mapping
 from collections.abc import Set as AbstractSet
+from contextlib import suppress
 from io import BytesIO
 from pathlib import Path
 from typing import TYPE_CHECKING, NamedTuple
 
 from dulwich.client import get_transport_and_path
-from dulwich.errors import NotGitRepository
+from dulwich.errors import GitProtocolError, NotGitRepository
 from dulwich.graph import can_fast_forward
+from dulwich.ignore import (
+    IgnoreFilter,
+    IgnoreFilterManager,
+    default_user_ignore_filter_path,
+)
+from dulwich.index import IndexEntry, get_unstaged_changes
 from dulwich.objects import ObjectID
-from dulwich.porcelain import fetch, status
+from dulwich.porcelain import fetch, get_tree_changes
 from dulwich.protocol import ZERO_SHA
 from dulwich.refs import Ref
 from dulwich.repo import Repo
@@ -24,18 +32,29 @@ from worktree_sheriff.errors import (
     RepositoryDiscoveryError,
     TargetResolutionError,
 )
+from worktree_sheriff.tree_walk import TreeRules, tracked_directories, walk_tree
 
 if TYPE_CHECKING:
+    from dulwich.config import Config
     from dulwich.pack import UnpackedObject
 
 
-class WorktreeStatus(NamedTuple):
-    """Separated tracked, untracked, and ignored status."""
+GITLINK_MODE = 0o160000
+# Used for SSH remotes unless GIT_SSH_COMMAND, GIT_SSH or core.sshCommand says
+# otherwise: a key that would prompt fails at once instead of hanging an audit.
+NON_INTERACTIVE_SSH = "ssh -o BatchMode=yes -o ConnectTimeout=15"
+
+
+class WorktreeObservation(NamedTuple):
+    """Status and payload of one worktree, from one traversal."""
 
     staged: tuple[str, ...]
     unstaged: tuple[str, ...]
     untracked: tuple[str, ...]
-    ignored: tuple[str, ...]
+    allowlisted: tuple[str, ...]
+    unknown_ignored: tuple[str, ...]
+    disk_bytes: int
+    has_submodules: bool
 
 
 def open_repository(path: Path) -> Repo:
@@ -57,6 +76,17 @@ def linked_worktrees(repo: Repo) -> tuple[WorkTreeInfo, ...]:
     )
 
 
+def _ssh_command(repo: Repo) -> str | None:
+    """Return Sheriff's non-interactive SSH command unless the user chose one."""
+    if os.environ.get("GIT_SSH_COMMAND") or os.environ.get("GIT_SSH"):
+        return None
+    try:
+        repo.get_config_stack().get((b"core",), b"sshCommand")
+    except KeyError:
+        return NON_INTERACTIVE_SSH
+    return None
+
+
 def fetch_origin(repo: Repo) -> tuple[Ref, ObjectID] | None:
     """Fetch ``origin`` and return its advertised default target."""
     config = repo.get_config_stack()
@@ -70,16 +100,20 @@ def fetch_origin(repo: Repo) -> tuple[Ref, ObjectID] | None:
         username, password = credential_for(remote_url, Path(repo.path))
     # Dulwich 1.2.12 ``prune=True`` also deletes ``refs/remotes/origin/HEAD``,
     # which is never among the advertised branches; prune with git semantics.
-    result = fetch(
-        repo,
-        "origin",
-        prune=False,
-        quiet=True,
-        operation="fetch",
-        errstream=BytesIO(),
-        username=username,
-        password=password,
-    )
+    try:
+        result = fetch(
+            repo,
+            "origin",
+            prune=False,
+            quiet=True,
+            operation="fetch",
+            errstream=BytesIO(),
+            username=username,
+            password=password,
+            ssh_command=_ssh_command(repo),
+        )
+    except (GitProtocolError, OSError) as error:
+        raise TargetResolutionError(f"fetch from origin failed: {error}") from error
     _prune_origin_tracking_refs(repo, result.refs)
     remote_head = result.symrefs.get(Ref(b"HEAD"))
     if remote_head is None or not remote_head.startswith(b"refs/heads/"):
@@ -177,27 +211,118 @@ def resolve_target(repo: Repo, target: str | None) -> tuple[Ref, ObjectID]:
 
 
 def decode_path(value: bytes | str) -> str:
-    """Decode a Dulwich status path."""
-    return value.decode() if isinstance(value, bytes) else value
+    """Decode a Dulwich tree path."""
+    return os.fsdecode(value)
 
 
-def worktree_status(path: Path) -> WorktreeStatus:
-    """Collect tracked, untracked, and ignored status explicitly."""
-    ordinary = status(path, ignored=False, untracked_files="all")
-    with_ignored = status(path, ignored=True, untracked_files="all")
-    staged = tuple(
-        sorted(
-            decode_path(item) for items in ordinary.staged.values() for item in items
-        )
+def _ignore_manager(repo: Repo, config: Config) -> IgnoreFilterManager:
+    """Build Dulwich's ignore manager with Git's sources for a worktree.
+
+    ``IgnoreFilterManager.from_repo`` reads ``info/exclude`` below the
+    worktree's own git directory; Git reads it from the common directory, so
+    patterns there apply to every linked worktree.
+    """
+    filters: list[IgnoreFilter] = []
+    for source in (
+        Path(repo.commondir()) / "info" / "exclude",
+        Path(default_user_ignore_filter_path(config)).expanduser(),
+    ):
+        with suppress(OSError):
+            filters.append(IgnoreFilter.from_path(str(source)))
+    return IgnoreFilterManager(
+        repo.path,
+        filters,
+        config.get_boolean(b"core", b"ignorecase", default=False),
     )
-    unstaged = tuple(sorted(decode_path(item) for item in ordinary.unstaged))
-    untracked = frozenset(decode_path(item) for item in ordinary.untracked)
-    all_untracked = frozenset(decode_path(item) for item in with_ignored.untracked)
-    return WorktreeStatus(
-        staged,
-        unstaged,
-        tuple(sorted(untracked)),
-        tuple(sorted(all_untracked - untracked)),
+
+
+def _is_ignored(manager: IgnoreFilterManager, relative: str) -> bool:
+    """Ask Dulwich whether a path is excluded; directories end with ``/``.
+
+    For every component, including the last, Dulwich 1.2.12 also loads
+    ``<component>/.gitignore``. For a file that read fails harmlessly with
+    ``NotADirectoryError``; for a symbolic-link loop it raises ``ELOOP``, and
+    for a link to a directory it reads that directory's rules, which Git never
+    does. A non-directory has no rules of its own, so that is recorded first.
+    """
+    if not relative.endswith("/"):
+        manager._path_filters.setdefault(relative, None)  # noqa: SLF001
+    return manager.is_ignored(relative) is True
+
+
+def observe_worktree(path: Path) -> WorktreeObservation:
+    """Observe staged, unstaged, untracked and ignored state in one traversal.
+
+    Staged changes compare the index with ``HEAD``; unstaged changes use
+    Dulwich's stat-shortcut comparison with the repository's blob normalizer,
+    so clean filters such as LFS apply. Untracked and ignored paths come from
+    a single walk driven by the index and Dulwich's ignore rules.
+
+    Args:
+        path: Linked worktree root.
+
+    Returns:
+        Complete observation of the worktree.
+    """
+    repo = Repo(str(path))
+    try:
+        config = repo.get_config_stack()
+        index = repo.open_index(config=config)
+        staged = tuple(
+            sorted(
+                decode_path(item)
+                for items in get_tree_changes(repo, index).values()
+                for item in items
+            )
+        )
+        normalizer = repo.get_blob_normalizer(config=config)
+        try:
+            max_stat: int | None = int(config.get(b"core", b"maxStat"))
+        except KeyError:
+            max_stat = None
+        unstaged = tuple(
+            sorted(
+                decode_path(item)
+                for item in get_unstaged_changes(
+                    index,
+                    repo.path,
+                    normalizer.checkin_normalize,
+                    config.get_boolean(b"core", b"preloadIndex", default=False),
+                    config.get_boolean(b"core", b"trustctime", default=True),
+                    max_stat,
+                )
+            )
+        )
+        tracked = frozenset(decode_path(name) for name in index)
+        gitlinks = frozenset(
+            decode_path(name)
+            for name, entry in index.items()
+            if isinstance(entry, IndexEntry) and entry.mode == GITLINK_MODE
+        )
+        ignore = _ignore_manager(repo, config)
+        holding = tracked_directories(tracked)
+        walk = walk_tree(
+            str(path),
+            TreeRules(
+                is_tracked=tracked.__contains__,
+                is_ignored=lambda relative: _is_ignored(ignore, relative),
+                gitlinks=gitlinks,
+                holds_tracked=holding.__contains__,
+            ),
+            precompose_unicode=config.get_boolean(
+                b"core", b"precomposeunicode", default=False
+            ),
+        )
+    finally:
+        repo.close()
+    return WorktreeObservation(
+        staged=staged,
+        unstaged=unstaged,
+        untracked=walk.untracked,
+        allowlisted=walk.allowlisted,
+        unknown_ignored=walk.unknown_ignored,
+        disk_bytes=walk.disk_bytes,
+        has_submodules=bool(gitlinks),
     )
 
 
