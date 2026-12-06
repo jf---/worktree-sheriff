@@ -13,6 +13,10 @@ datasets, experiment output, and agent scratch live. Sheriff treats that payload
 as evidence: a worktree is removed only when everything in it is either already
 in the integration branch or a documented regenerable cache.
 
+In its first real use, cloning the duplicates `dupes` found gave back
+**104 GiB**: every file stays at its path with the same bytes, and nothing is
+rebuilt or downloaded again.
+
 ## Who it is for
 
 You run coding agents, or just many branches, across many repositories.
@@ -58,6 +62,8 @@ rebuilt or downloaded again; on one workstation that returned 55 GiB of agent
 scratch in 22 seconds. It is, however, a new inode with a new change time:
 
 - **Ignored files:** Git keeps no index entry for them, so it never notices.
+  Checked: after cloning 24,153 ignored files across 70 checkouts, the index
+  file and `git status --ignored` hashed the same as before in every one.
 - **Tracked files:** Git caches inode and change time in its index and
   re-hashes the file on the next `git status`. Usually nothing shows; a file
   committed as a raw blob before a `filter=lfs` rule then appears modified.
