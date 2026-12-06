@@ -9,7 +9,7 @@ description = "Evidence-gated cleanup for merged Git worktrees"
 readme = "README.md"
 requires-python = ">=3.12,<3.13"
 dependencies = [
-  "dulwich>=1.2.12,<1.3",
+  "dulwich>=1.2.16,<1.3",
   "jsonschema>=4.25,<5",
   "pydantic>=2.11,<3",
   "rich>=14,<15",

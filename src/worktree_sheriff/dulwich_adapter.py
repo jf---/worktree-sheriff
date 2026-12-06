@@ -236,20 +236,6 @@ def _ignore_manager(repo: Repo, config: Config) -> IgnoreFilterManager:
     )
 
 
-def _is_ignored(manager: IgnoreFilterManager, relative: str) -> bool:
-    """Ask Dulwich whether a path is excluded; directories end with ``/``.
-
-    For every component, including the last, Dulwich 1.2.12 also loads
-    ``<component>/.gitignore``. For a file that read fails harmlessly with
-    ``NotADirectoryError``; for a symbolic-link loop it raises ``ELOOP``, and
-    for a link to a directory it reads that directory's rules, which Git never
-    does. A non-directory has no rules of its own, so that is recorded first.
-    """
-    if not relative.endswith("/"):
-        manager._path_filters.setdefault(relative, None)  # noqa: SLF001
-    return manager.is_ignored(relative) is True
-
-
 def observe_worktree(path: Path) -> WorktreeObservation:
     """Observe staged, unstaged, untracked and ignored state in one traversal.
 
@@ -305,7 +291,7 @@ def observe_worktree(path: Path) -> WorktreeObservation:
             str(path),
             TreeRules(
                 is_tracked=tracked.__contains__,
-                is_ignored=lambda relative: _is_ignored(ignore, relative),
+                is_ignored=lambda relative: ignore.is_ignored(relative) is True,
                 gitlinks=gitlinks,
                 holds_tracked=holding.__contains__,
             ),
