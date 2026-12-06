@@ -31,8 +31,8 @@ def blockers_for(candidate: CandidateEvidence) -> tuple[str, ...]:
     blockers.extend(code for code, active in boolean_hazards if active)
     if not candidate.target_resolved:
         blockers.append("target-unresolved")
-    elif not candidate.is_ancestor:
-        blockers.append("not-ancestor")
+    elif not (candidate.is_ancestor or candidate.merge_adds_nothing):
+        blockers.append("not-merged")
     if candidate.branch_ref is None:
         blockers.append("missing-branch")
     if candidate.head_oid is None:

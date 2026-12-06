@@ -1,8 +1,10 @@
 # Worktree Sheriff
 
-Worktree Sheriff finds linked Git worktrees whose branch tips are exact ancestors
-of a known integration target. It reports preservation hazards and can remove
-only candidates that pass the same proof again immediately before mutation.
+Worktree Sheriff finds linked Git worktrees whose work is already in a known
+integration target: by ancestry, or because merging them would change nothing,
+as after a squash or rebase merge. It reports preservation hazards, including
+ignored files that may be irreplaceable, and removes only candidates that pass
+the same proof again immediately before mutation.
 
 The default operation is read-only:
 
@@ -26,7 +28,8 @@ A candidate is removable only when all of these statements are currently true:
 
 1. the linked worktree has a branch and commit identity;
 2. its local branch still names exactly that commit;
-3. the commit is an exact ancestor of the resolved target commit;
+3. the commit is an exact ancestor of the resolved target commit, or merging
+   it into the target would change nothing (squash and rebase merges);
 4. staged, unstaged, and untracked sets are empty;
 5. ignored payload contains only the documented cache allowlist;
 6. the worktree is neither detached nor locked;

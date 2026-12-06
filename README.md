@@ -1,3 +1,80 @@
 # Worktree Sheriff
 
-Evidence-gated cleanup for merged Git worktrees; see `docs/index.md`.
+Evidence-gated cleanup of Git worktrees, for repositories where an ignored
+file can be the only copy of something.
+
+Coding agents create worktrees faster than anyone removes them. `git worktree
+remove` refuses a worktree with modified or untracked files, but deletes
+ignored ones without a word, and ignored is where build trees, downloaded
+datasets, experiment output, and agent scratch live. Sheriff treats that payload
+as evidence: a worktree is removed only when everything in it is either already
+in the integration branch or a documented regenerable cache.
+
+## What it does
+
+| Command | Effect |
+|---|---|
+| `audit` | Read-only. Lists every linked worktree with the reasons it must be kept. |
+| `apply` | Removes worktrees selected from a sealed audit, after proving them again. |
+| `park` | Snapshots an unmerged worktree, pushes the snapshot to your own GitHub fork, then removes it. The branch stays. |
+| `dupes` | Read-only. Reports identical files across a repository's checkouts and what cloning them would reclaim. |
+
+Analysis never writes: no timestamps, no index refresh, no objects in `.git`.
+
+## Install
+
+```bash
+uv tool install worktree-sheriff
+```
+
+Requires Git. `gh` is used for HTTPS GitHub remotes and for `park`;
+[fclones](https://github.com/pkolaczk/fclones) for `dupes`
+(`brew install fclones`). Python 3.12 or newer; macOS and Linux.
+
+## Use
+
+```bash
+worktree-sheriff audit ~/Code                      # every repo with worktrees
+worktree-sheriff audit ~/Code/repo --output a.json # one repo, sealed ledger
+worktree-sheriff apply a.json --candidate <id>     # preflight
+worktree-sheriff apply a.json --candidate <id> --execute
+worktree-sheriff dupes ~/Code
+```
+
+Typical audit output:
+
+```text
+REMOVE 65119f99cec430b2ccd9 /Users/me/Code/repo-fix-jacobian
+KEEP   7f0197c45ac3a517383e /Users/me/Code/repo-solver not-merged
+KEEP   a8d39cf7cb1042cd8f74 /Users/me/Code/repo-stress unstaged,untracked,unknown-ignored,submodules,not-merged
+```
+
+## When a worktree is merged
+
+Either its commit is an ancestor of the target branch, or merging it into the
+target would leave the target's tree unchanged, which is what a squash or rebase
+merge leaves behind. The merge is simulated in memory with Dulwich; nothing is
+written to the repository. Pull-request state and branch names never count.
+
+## What it will not remove
+
+A worktree is kept when any of these holds, and the audit names which:
+
+- staged, unstaged, or untracked changes;
+- ignored files outside a narrow cache list (`.pixi/`, `__pycache__/`,
+  `.pytest_cache/`, `.ruff_cache/`, `.mypy_cache/`, `.hypothesis/`, `*.pyc`);
+  a `build/` directory holding results is not a cache;
+- submodules, a detached or locked worktree, or the target branch itself;
+- work not merged by either proof above.
+
+There is no force option. Before deleting a branch, `apply` keeps its tip
+reachable under `refs/worktree-sheriff/receipts/`.
+
+## Documentation
+
+`pixi run docs` builds the full documentation: the safety proof, evidence
+format, architecture, and each command.
+
+## Licence
+
+GNU General Public License v3.0 or later; see `LICENSE`.

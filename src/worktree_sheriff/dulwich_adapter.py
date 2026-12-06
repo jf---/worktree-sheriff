@@ -12,14 +12,16 @@ from typing import TYPE_CHECKING, NamedTuple
 
 from dulwich.client import get_transport_and_path
 from dulwich.errors import GitProtocolError, NotGitRepository
-from dulwich.graph import can_fast_forward
+from dulwich.graph import can_fast_forward, find_merge_base
 from dulwich.ignore import (
     IgnoreFilter,
     IgnoreFilterManager,
     default_user_ignore_filter_path,
 )
 from dulwich.index import IndexEntry, get_unstaged_changes
-from dulwich.objects import ObjectID
+from dulwich.merge import three_way_merge
+from dulwich.object_store import MemoryObjectStore, OverlayObjectStore
+from dulwich.objects import Commit, ObjectID
 from dulwich.porcelain import fetch, get_tree_changes
 from dulwich.protocol import ZERO_SHA
 from dulwich.refs import Ref
@@ -315,3 +317,41 @@ def observe_worktree(path: Path) -> WorktreeObservation:
 def is_ancestor(repo: Repo, ancestor: bytes, descendant: bytes) -> bool:
     """Return exact commit ancestry from the object graph."""
     return can_fast_forward(repo, ObjectID(ancestor), ObjectID(descendant))
+
+
+def _commit(store: OverlayObjectStore, oid: ObjectID) -> Commit:
+    obj = store[oid]
+    if not isinstance(obj, Commit):
+        raise TypeError(f"not a commit: {oid.decode()}")
+    return obj
+
+
+def merge_adds_nothing(repo: Repo, branch: bytes, target: bytes) -> bool:
+    """Whether merging ``branch`` into ``target`` would leave the target's tree as is.
+
+    This is the evidence a squash or rebase merge leaves: everything the branch
+    committed is already in the target. The three-way merge runs on an overlay
+    store that reads the repository and keeps every new object in memory, so
+    nothing is written to ``.git``. Only a single merge base is accepted.
+
+    Args:
+        repo: Primary repository.
+        branch: Candidate commit.
+        target: Integration target commit.
+
+    Returns:
+        ``True`` only for a conflict-free merge whose tree is the target's.
+    """
+    bases = find_merge_base(repo, [ObjectID(target), ObjectID(branch)])
+    if len(bases) != 1:
+        return False
+    memory = MemoryObjectStore(object_format=repo.object_store.object_format)
+    store = OverlayObjectStore([repo.object_store, memory], add_store=memory)
+    ours = _commit(store, ObjectID(target))
+    tree, conflicts = three_way_merge(
+        store,
+        _commit(store, bases[0]),
+        ours,
+        _commit(store, ObjectID(branch)),
+    )
+    return not conflicts and tree.id == ours.tree

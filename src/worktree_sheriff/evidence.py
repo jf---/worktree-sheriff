@@ -61,6 +61,7 @@ class CandidateEvidence(EvidenceModel):
     remote_oid: str | None = None
     remote_is_ancestor: bool | None = None
     is_ancestor: bool
+    merge_adds_nothing: bool | None = None
     staged: tuple[str, ...]
     unstaged: tuple[str, ...]
     untracked: tuple[str, ...]

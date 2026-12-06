@@ -16,6 +16,7 @@ from worktree_sheriff.dulwich_adapter import (
     fetch_origin,
     is_ancestor,
     linked_worktrees,
+    merge_adds_nothing,
     observe_worktree,
     open_repository,
     resolve_target,
@@ -163,7 +164,7 @@ def _candidate(
         branch_ref,
         target.oid,
     )
-    return decide(
+    candidate = decide(
         CandidateEvidence(
             candidate_id=_candidate_id(repository, branch_ref),
             worktree_path=str(path),
@@ -198,6 +199,11 @@ def _candidate(
             disk_bytes=observed.disk_bytes,
         )
     )
+    # The merge proof is attempted only where it decides the outcome.
+    if candidate.blockers == ("not-merged",) and worktree.head and target.oid:
+        proven = merge_adds_nothing(repo, worktree.head, target.oid)
+        candidate = decide(candidate.model_copy(update={"merge_adds_nothing": proven}))
+    return candidate
 
 
 def audit_repository(

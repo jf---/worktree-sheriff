@@ -49,3 +49,11 @@ def test_each_preservation_hazard_blocks() -> None:
 
     for field, value in hazards.items():
         assert blockers_for(candidate(**{field: value})), field
+
+
+def test_content_proof_frees_a_non_ancestor() -> None:
+    assert blockers_for(candidate(is_ancestor=False)) == ("not-merged",)
+    assert blockers_for(candidate(is_ancestor=False, merge_adds_nothing=False)) == (
+        "not-merged",
+    )
+    assert blockers_for(candidate(is_ancestor=False, merge_adds_nothing=True)) == ()

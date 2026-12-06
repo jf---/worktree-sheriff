@@ -154,7 +154,7 @@ def group_identical(roots: tuple[Path, ...], min_size: str) -> tuple[FclonesGrou
     """
     executable = which("fclones")
     if executable is None:
-        raise DupesToolError("fclones is unavailable; run Sheriff through pixi")
+        raise DupesToolError("dupes needs fclones on PATH: brew install fclones")
     excludes = [argument for pattern in EXCLUDES for argument in ("--exclude", pattern)]
     result = run(  # noqa: S603 - resolved executable, fixed arguments
         [

@@ -21,3 +21,4 @@ jobs:
         with:
           cache: true
       - run: pixi run check
+      - run: pixi run -e py314 test

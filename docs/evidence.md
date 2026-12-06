@@ -8,7 +8,8 @@ Each candidate records:
 
 - canonical worktree path and stable candidate ID;
 - branch ref, head object ID, target ref, and target object ID;
-- exact ancestry result;
+- exact ancestry result, and whether merging into the target would change
+  nothing (`merge_adds_nothing`; `null` when not evaluated);
 - staged, unstaged, untracked, ignored-cache, and unknown-ignored paths;
   ignored payload is recorded per top-most ignored path, see below;
 - detached, locked, target-branch, gitlink, and ref/head consistency flags;

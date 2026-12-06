@@ -1,9 +1,37 @@
 # Safety proof
 
-Sheriff treats deletion as a proof obligation. “Merged” means graph ancestry:
-the candidate commit is reachable from the resolved target commit. Matching
-patches, branch names, pull-request state, and remote branch presence are not
-substitutes.
+Sheriff treats deletion as a proof obligation. A branch is merged when one of
+two statements about the object graph holds:
+
+1. **Ancestry.** The candidate commit is reachable from the resolved target
+   commit.
+2. **Content.** Merging the candidate into the target would leave the target's
+   tree unchanged: everything the branch committed is already there. This is
+   what a squash or rebase merge leaves behind.
+
+Branch names, pull-request state, and remote branch presence are not
+substitutes for either.
+
+## The content proof
+
+The merge is simulated with Dulwich's three-way merge, the same machinery as
+`git merge`. It runs on an overlay object store that reads the repository and
+keeps every new object in memory, so an audit writes nothing to `.git`.
+
+The proof is accepted only when all of these hold:
+
+- the branch and the target have exactly one merge base; criss-cross histories
+  with several are not proven;
+- the merge has no conflicts;
+- the merged tree is the target's tree, object for object.
+
+The merge is attempted only for a candidate it could free: one with no other
+blocker. Elsewhere the evidence records it as not evaluated.
+
+A content-proven branch loses its commits, not its content. Apply keeps the tip
+reachable through the receipt ref before deleting the branch, exactly as for
+an ancestor. The remote branch is deleted only when its own tip is an
+ancestor of the target; a content proof never reaches the server.
 
 ## Dirty state is an unconditional blocker
 
