@@ -42,6 +42,9 @@ def setup(tmp_path: Path) -> tuple[Path, Path]:
     git(repo, "init", "-q", "-b", "main")
     git(repo, "config", "user.name", "Test")
     git(repo, "config", "user.email", "test@example.com")
+    # Git's own background maintenance would race the read-only assertion.
+    git(repo, "config", "gc.auto", "0")
+    git(repo, "config", "maintenance.auto", "false")
     commit(repo, "base.txt", "one\ntwo\nthree\n", "base")
     git(repo, "worktree", "add", "-q", "-b", "feature", str(linked))
     commit(linked, "feature.txt", "feature\n", "feature 1")
