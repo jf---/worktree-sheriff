@@ -36,6 +36,33 @@ It is not a worktree manager. It does not create, switch, or merge worktrees;
 
 Analysis never writes: no timestamps, no index refresh, no objects in `.git`.
 
+## Duplicate payload
+
+A repository's checkouts hold the same files many times over: checked-out
+data, vendored libraries, build products. `dupes` groups byte-identical files
+across the primary checkout and its worktrees with
+[fclones](https://github.com/pkolaczk/fclones), asks the file system which
+copies already share storage, and reports per checkout what cloning the rest
+would reclaim. It reads; it never clones.
+
+Copy-on-write clones keep every file where it is, so nothing is rebuilt or
+downloaded again. On one workstation that returned 28 GiB from five checkouts
+of a vendored dataset, and 55 GiB of agent scratch in 22 seconds:
+
+```bash
+fclones group <dir> --hidden --no-ignore --one-fs -o groups.txt
+fclones dedupe < groups.txt
+```
+
+Cloning changes inodes and change times, so Git re-hashes those files once,
+and a file committed as a raw blob before a `filter=lfs` rule then shows as
+modified. Clone ignored payload first.
+
+Finding duplicates works wherever fclones runs. Recognising copies that are
+already clones needs the file system to say so: on macOS (APFS) it does and the
+figure is exact; elsewhere it is an upper bound. Cloning works on APFS, Btrfs
+and XFS.
+
 ## Install
 
 ```bash
