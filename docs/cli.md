@@ -61,3 +61,11 @@ drifted selections fail.
 ## Park unmerged worktrees
 
 See [Park](park.md): snapshot, push to an owned remote, then remove.
+
+## Report duplicate files
+
+See [Dupes](dupes.md): read-only, never changes a file.
+
+```bash
+pixi run sheriff dupes ~/Code/CADCAM
+```

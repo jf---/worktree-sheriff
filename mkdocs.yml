@@ -26,6 +26,7 @@ nav:
   - Evidence: evidence.md
   - CLI: cli.md
   - Park: park.md
+  - Dupes: dupes.md
   - Development: development.md
   - API:
       - Audit: api/audit.md

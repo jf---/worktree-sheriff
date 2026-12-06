@@ -24,6 +24,7 @@ channels = ["conda-forge"]
 platforms = ["osx-arm64", "linux-64"]
 
 [tool.pixi.dependencies]
+fclones = ">=0.35"
 gh = ">=2.65"
 git = ">=2.45"
 python = "3.12.*"

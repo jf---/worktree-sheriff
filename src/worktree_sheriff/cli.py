@@ -9,6 +9,7 @@ import typer
 from worktree_sheriff.apply import apply_ledger
 from worktree_sheriff.audit import audit_repository
 from worktree_sheriff.discovery import discover_repositories
+from worktree_sheriff.dupes import DupesReport, report_duplicates
 from worktree_sheriff.evidence import AuditLedger
 from worktree_sheriff.ledger import read, write
 from worktree_sheriff.park import park_one
@@ -104,3 +105,44 @@ def park(
                 f"PARKED {outcome.worktree_path} {outcome.remote_name} "
                 f"{outcome.receipt_ref} {outcome.receipt_oid}"
             )
+
+
+def _gib(size: int) -> str:
+    return f"{size / 2**30:.1f} GiB"
+
+
+def _echo_dupes(report: DupesReport, top: int) -> None:
+    bound = "" if report.sharing_known else " (upper bound: sharing unknown)"
+    typer.echo(
+        f"{report.repository}: reclaimable {_gib(report.reclaimable_bytes)}{bound}, "
+        f"already shared {_gib(report.shared_bytes)}, "
+        f"duplicate copies {_gib(report.redundant_bytes)}"
+    )
+    for share in report.per_checkout:
+        typer.echo(f"  {_gib(share.reclaimable):>10}  {share.checkout}")
+    for group in report.groups[:top]:
+        if not group.reclaimable:
+            break
+        typer.echo(
+            f"  group {_gib(group.reclaimable):>10}  "
+            f"{len(group.paths)} x {group.size} B  {group.canonical}"
+        )
+
+
+@app.command()
+def dupes(
+    root: Annotated[Path, typer.Argument(exists=True, file_okay=False)],
+    min_size: Annotated[str, typer.Option("--min-size")] = "64KiB",
+    top: Annotated[int, typer.Option("--top", min=0)] = 5,
+    json_output: Annotated[Path | None, typer.Option("--json")] = None,
+) -> None:
+    """Report identical files across each repository's checkouts. Read-only."""
+    reports: list[DupesReport] = []
+    for repo_path in discover_repositories(root):
+        report = report_duplicates(repo_path, min_size=min_size)
+        _echo_dupes(report, top)
+        reports.append(report)
+    if json_output:
+        json_output.write_text(
+            "[" + ",".join(report.model_dump_json() for report in reports) + "]\n"
+        )

@@ -33,3 +33,6 @@ A candidate is removable only when all of these statements are currently true:
 7. it is not the target branch and contains no gitlinks.
 
 See [Safety proof](safety.md) for mutation order and recovery.
+
+[Dupes](dupes.md) reports identical files across a repository's checkouts and
+the space cloning would reclaim. It changes nothing.

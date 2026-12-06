@@ -43,3 +43,7 @@ class ParkDriftError(SheriffError):
 
 class InvalidParkOptionsError(SheriffError):
     """Raised when park options violate their invariants."""
+
+
+class DupesToolError(SheriffError):
+    """The duplicate grouper could not run or failed."""
