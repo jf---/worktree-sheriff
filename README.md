@@ -38,25 +38,35 @@ Analysis never writes: no timestamps, no index refresh, no objects in `.git`.
 
 ## Duplicate payload
 
-A repository's checkouts hold the same files many times over: checked-out
-data, vendored libraries, build products. `dupes` groups byte-identical files
-across the primary checkout and its worktrees with
+A repository's checkouts hold the same files many times over: vendored data,
+build products, scratch. `dupes` groups byte-identical files across the
+primary checkout and its worktrees with
 [fclones](https://github.com/pkolaczk/fclones), asks the file system which
-copies already share storage, and reports per checkout what cloning the rest
-would reclaim. It reads; it never clones.
+copies already share storage, and reports per checkout what copy-on-write
+cloning would reclaim. It reads; it never clones.
 
-Copy-on-write clones keep every file where it is, so nothing is rebuilt or
-downloaded again. On one workstation that returned 28 GiB from five checkouts
-of a vendored dataset, and 55 GiB of agent scratch in 22 seconds:
+Cloning is yours to run. Point fclones at ignored directories, never at a
+whole checkout:
 
 ```bash
-fclones group <dir> --hidden --no-ignore --one-fs -o groups.txt
+fclones group repo/.scratch repo-wt/.scratch --hidden --no-ignore --one-fs -o groups.txt
 fclones dedupe < groups.txt
 ```
 
-Cloning changes inodes and change times, so Git re-hashes those files once,
-and a file committed as a raw blob before a `filter=lfs` rule then shows as
-modified. Clone ignored payload first.
+A clone keeps the path, the bytes and the modification time, so nothing is
+rebuilt or downloaded again; on one workstation that returned 55 GiB of agent
+scratch in 22 seconds. It is, however, a new inode with a new change time:
+
+- **Ignored files:** Git keeps no index entry for them, so it never notices.
+- **Tracked files:** Git caches inode and change time in its index and
+  re-hashes the file on the next `git status`. Usually nothing shows; a file
+  committed as a raw blob before a `filter=lfs` rule then appears modified.
+- **Submodules and nested repositories:** their own index tracks the files;
+  leave them out.
+- **Hard-linked package caches** such as `.pixi/`: a clone breaks the link and
+  saves nothing; leave them out.
+- **Files still being written:** fclones moves a file aside before cloning, so a
+  writer would write to the removed copy; clone idle directories only.
 
 Finding duplicates works wherever fclones runs. Recognising copies that are
 already clones needs the file system to say so: on macOS (APFS) it does and the

@@ -17,11 +17,13 @@ later audit see exactly what they saw before. Reading file content may advance
 access time where the volume records it; Git never consults access time.
 
 Deduplication itself is deliberately absent. Replacing a file with a clone of
-an identical file changes its inode and change time. Git then re-hashes the
-file, and any latent mismatch surfaces as a modification even though no byte
-changed: a file committed as a raw blob before a `filter=lfs` rule existed is
-the common case. Whether to clone is the owner's decision, made outside
-Sheriff.
+an identical file keeps its path, bytes and modification time but gives it a
+new inode and change time. Git caches both only for tracked files: it re-hashes
+a tracked clone on the next `git status`, and a latent mismatch then surfaces
+as a modification although no byte changed, typically a file committed as a raw
+blob before a `filter=lfs` rule existed. Ignored files have no index entry and
+are unaffected. Whether to clone, and what, is the owner's decision; the
+README's *Duplicate payload* section lists what to leave out.
 
 ## How duplicates are found
 
