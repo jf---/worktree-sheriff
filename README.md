@@ -3,12 +3,27 @@
 Evidence-gated cleanup of Git worktrees, for repositories where an ignored
 file can be the only copy of something.
 
+**Status:** built for my own use and published as-is. Issues are read; fixes
+are not promised.
+
 Coding agents create worktrees faster than anyone removes them. `git worktree
 remove` refuses a worktree with modified or untracked files, but deletes
 ignored ones without a word, and ignored is where build trees, downloaded
 datasets, experiment output, and agent scratch live. Sheriff treats that payload
 as evidence: a worktree is removed only when everything in it is either already
 in the integration branch or a documented regenerable cache.
+
+## Who it is for
+
+You run coding agents, or just many branches, across many repositories.
+Worktrees pile up, and some of what sits in them is ignored on purpose: build
+trees holding results, downloaded datasets, scratch from long runs. You want
+the disk back without opening each worktree, and without trusting a check that
+only looks at `git status`.
+
+It is not a worktree manager. It does not create, switch, or merge worktrees;
+[Worktrunk](https://github.com/max-sixty/worktrunk) and others do that well.
+`park` works with GitHub remotes only. Windows is not supported.
 
 ## What it does
 
@@ -24,7 +39,7 @@ Analysis never writes: no timestamps, no index refresh, no objects in `.git`.
 ## Install
 
 ```bash
-uv tool install worktree-sheriff
+uv tool install git+https://github.com/jf---/worktree-sheriff
 ```
 
 Requires Git. `gh` is used for HTTPS GitHub remotes and for `park`;
