@@ -12,6 +12,11 @@ from dulwich.worktree import remove_worktree
 
 from worktree_sheriff.audit import audit_repository
 from worktree_sheriff.dulwich_adapter import delete_origin_ref
+from worktree_sheriff.env_removal import (
+    envs_of_worktree,
+    remove_worktree_envs,
+    require_unused,
+)
 from worktree_sheriff.errors import (
     EvidenceMismatchError,
     RefRaceError,
@@ -20,6 +25,7 @@ from worktree_sheriff.errors import (
 from worktree_sheriff.ledger import verify
 
 if TYPE_CHECKING:
+    from worktree_sheriff.envs import PixiStore
     from worktree_sheriff.evidence import AuditLedger, CandidateEvidence
 
 
@@ -101,9 +107,13 @@ def _remove_one(
     repo: Repo,
     ledger: AuditLedger,
     candidate: CandidateEvidence,
+    pixi: PixiStore | None,
 ) -> None:
     if candidate.branch_ref is None or candidate.head_oid is None:
         raise UnsafeSelectionError("candidate lacks branch identity")
+    envs = envs_of_worktree(pixi, Path(candidate.worktree_path))
+    if pixi is not None:
+        require_unused(pixi, envs)
     _retain_receipt(repo, ledger, candidate)
     remove_worktree(repo, candidate.worktree_path, force=False)
     deleted = repo.refs.remove_if_equals(
@@ -137,6 +147,7 @@ def _remove_one(
             tracking_ref,
             ObjectID(candidate.remote_oid.encode()),
         )
+    remove_worktree_envs(pixi, envs)
 
 
 def apply_ledger(
@@ -144,6 +155,7 @@ def apply_ledger(
     candidate_ids: tuple[str, ...],
     *,
     execute: bool,
+    pixi: PixiStore | None = None,
 ) -> tuple[str, ...]:
     """Validate a selection and optionally execute monotonic cleanup.
 
@@ -151,6 +163,8 @@ def apply_ledger(
         ledger: Previously sealed audit ledger.
         candidate_ids: Exact candidate identifiers selected by the user.
         execute: Mutate only when explicitly true.
+        pixi: Where detached pixi environments live; those installed for a
+            removed worktree go with it. ``None`` leaves environments alone.
 
     Returns:
         Candidate identifiers validated or removed.
@@ -159,12 +173,15 @@ def apply_ledger(
         raise EvidenceMismatchError("ledger digest is invalid")
     selected = _selected(ledger, candidate_ids)
     live = _revalidate(ledger, selected)
+    if pixi is not None:
+        for item in live:
+            require_unused(pixi, envs_of_worktree(pixi, Path(item.worktree_path)))
     if not execute:
         return tuple(item.candidate_id for item in live)
     repo = Repo(ledger.repository_path)
     completed: list[str] = []
     for candidate in live:
         current = _revalidate(ledger, (candidate,))[0]
-        _remove_one(repo, ledger, current)
+        _remove_one(repo, ledger, current, pixi)
         completed.append(candidate.candidate_id)
     return tuple(completed)

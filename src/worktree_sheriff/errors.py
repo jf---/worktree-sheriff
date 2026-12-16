@@ -47,3 +47,15 @@ class InvalidParkOptionsError(SheriffError):
 
 class DupesToolError(SheriffError):
     """The duplicate grouper could not run or failed."""
+
+
+class EnvToolError(SheriffError):
+    """Pixi or lsof could not run, or answered something unusable."""
+
+
+class EnvBlockedError(SheriffError):
+    """Raised when a pixi environment selected for removal must be kept."""
+
+
+class EnvInUseError(SheriffError):
+    """Raised when a running process holds files in a pixi environment."""

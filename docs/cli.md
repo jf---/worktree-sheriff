@@ -69,3 +69,11 @@ See [Dupes](dupes.md): read-only, never changes a file.
 ```bash
 pixi run sheriff dupes ~/Code/CADCAM
 ```
+
+## Report and clear pixi environments
+
+See [Envs](envs.md): dry unless `--execute`.
+
+```bash
+pixi run sheriff envs --idle-days 14
+```

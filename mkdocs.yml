@@ -27,6 +27,7 @@ nav:
   - CLI: cli.md
   - Park: park.md
   - Dupes: dupes.md
+  - Envs: envs.md
   - Development: development.md
   - API:
       - Audit: api/audit.md

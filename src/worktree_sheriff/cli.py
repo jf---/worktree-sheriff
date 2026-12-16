@@ -1,5 +1,6 @@
 """Command-line interface for Worktree Sheriff."""
 
+import json
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Annotated
@@ -10,6 +11,10 @@ from worktree_sheriff.apply import apply_ledger
 from worktree_sheriff.audit import audit_repository
 from worktree_sheriff.discovery import discover_repositories
 from worktree_sheriff.dupes import DupesReport, report_duplicates
+from worktree_sheriff.env_removal import clear_env
+from worktree_sheriff.env_storage import measure
+from worktree_sheriff.envs import locate_store, observe_envs, require_store
+from worktree_sheriff.errors import EnvBlockedError, EnvInUseError
 from worktree_sheriff.evidence import AuditLedger
 from worktree_sheriff.ledger import read, write
 from worktree_sheriff.park import park_one
@@ -68,6 +73,7 @@ def apply(
         read(ledger_path),
         tuple(candidate),
         execute=execute,
+        pixi=locate_store(),
     )
     action = "removed" if execute else "validated"
     typer.echo(f"{action}: {', '.join(completed)}")
@@ -88,6 +94,7 @@ def park(
     options = ParkOptions.build(
         owner=owner, idle_seconds=int(idle_hours * SECONDS_PER_HOUR)
     )
+    pixi = locate_store()
     for repo_path in discover_repositories(root):
         for evidence in observe_repository(repo_path, options):
             if not evidence.parkable:
@@ -100,7 +107,7 @@ def park(
             if not execute:
                 typer.echo(f"PARK   {evidence.worktree_path} -> {evidence.remote_name}")
                 continue
-            outcome = park_one(repo_path, evidence, options)
+            outcome = park_one(repo_path, evidence, options, pixi=pixi)
             typer.echo(
                 f"PARKED {outcome.worktree_path} {outcome.remote_name} "
                 f"{outcome.receipt_ref} {outcome.receipt_oid}"
@@ -146,3 +153,50 @@ def dupes(
         json_output.write_text(
             "[" + ",".join(report.model_dump_json() for report in reports) + "]\n"
         )
+
+
+@app.command()
+def envs(
+    idle_days: Annotated[float | None, typer.Option("--idle-days", min=0)] = None,
+    execute: Annotated[bool, typer.Option("--execute")] = False,
+    json_output: Annotated[Path | None, typer.Option("--json")] = None,
+) -> None:
+    """Report detached pixi environments; delete clearable ones with ``--execute``.
+
+    Orphans are always clearable. ``--idle-days`` adds environments unused for
+    that long; pixi reinstalls them from the lockfile.
+    """
+    pixi = require_store()
+    evidence = observe_envs(pixi, idle_days=idle_days)
+    usage = measure(pixi)
+    rows = sorted(
+        ((usage.freed_by((env.name,)), env) for env in evidence),
+        key=lambda row: (-row[0], row[1].name),
+    )
+    for freed, env in rows:
+        verdict = "CLEAR" if env.clearable else "KEEP"
+        typer.echo(
+            f"{verdict:6} {_gib(freed):>9} of {_gib(usage.apparent[env.name]):>9}  "
+            f"idle {env.idle_days:5.1f}d  {env.state:7}  {env.name}  "
+            f"{','.join(env.blockers)}  {' '.join(env.manifests)}".rstrip()
+        )
+    selected = tuple(env.name for _, env in rows if env.clearable)
+    typer.echo(
+        f"clearable: {len(selected)} of {len(rows)} environments, "
+        f"{_gib(usage.freed_by(selected))} together"
+    )
+    if json_output:
+        report = [
+            env.model_dump(mode="json")
+            | {"freed_bytes": freed, "apparent_bytes": usage.apparent[env.name]}
+            for freed, env in rows
+        ]
+        json_output.write_text(json.dumps(report, indent=2) + "\n")
+    if execute:
+        for name in selected:
+            try:
+                clear_env(pixi, name, idle_days=idle_days)
+            except (EnvBlockedError, EnvInUseError) as error:
+                typer.echo(f"KEPT    {error}")
+            else:
+                typer.echo(f"CLEARED {name}")

@@ -56,3 +56,4 @@ A worktree is kept, with a blocker code, when any of these holds:
    worktree stays (the receipt remains, harmless).
 5. Remove the worktree. Git refuses to remove worktrees with initialized
    submodules, so those are removed directly after the submodule proof.
+6. Delete the detached pixi environments installed for it; see [Envs](envs.md).

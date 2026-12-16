@@ -4,7 +4,13 @@ from __future__ import annotations
 
 from pathlib import Path
 from shutil import copyfile, rmtree, which
+from typing import TYPE_CHECKING
 
+from worktree_sheriff.env_removal import (
+    envs_of_worktree,
+    remove_worktree_envs,
+    require_unused,
+)
 from worktree_sheriff.errors import (
     CredentialHelperError,
     ParkDriftError,
@@ -18,6 +24,9 @@ from worktree_sheriff.park_observe import (
     observe_worktree,
     owned_remote,
 )
+
+if TYPE_CHECKING:
+    from worktree_sheriff.envs import PixiStore
 
 RECEIPT_NAMESPACE = "refs/worktree-sheriff/parked"
 # Twelve hex digits keep receipt names unique per branch in practice while
@@ -122,14 +131,20 @@ def park_one(
     repository: Path,
     evidence: ParkEvidence,
     options: ParkOptions,
+    *,
+    pixi: PixiStore | None = None,
 ) -> ParkOutcome:
-    """Park one proven worktree.
+    """Park one proven worktree, and the pixi environments installed for it.
 
     Raises:
         ParkDriftError: The worktree changed after its snapshot.
+        EnvInUseError: A process uses one of its environments.
     """
     if evidence.remote_name is None:
         raise ParkPushError(f"no owned remote for {evidence.worktree_path}")
+    envs = envs_of_worktree(pixi, Path(evidence.worktree_path))
+    if pixi is not None:
+        require_unused(pixi, envs)
     oid = snapshot(evidence)
     ref = f"{RECEIPT_NAMESPACE}/{_receipt_name(evidence)}/{oid[:RECEIPT_OID_DIGITS]}"
     git(repository, "check-ref-format", ref)
@@ -152,6 +167,7 @@ def park_one(
             f"{evidence.worktree_path} changed after snapshot; receipt {ref} kept"
         )
     _remove(repository, evidence)
+    remove_worktree_envs(pixi, envs)
     return ParkOutcome(
         worktree_path=evidence.worktree_path,
         executed=True,
@@ -166,6 +182,7 @@ def park_repository(
     options: ParkOptions,
     *,
     execute: bool,
+    pixi: PixiStore | None = None,
 ) -> tuple[ParkOutcome, ...]:
     """Plan or execute parking for every parkable worktree of a repository.
 
@@ -173,6 +190,7 @@ def park_repository(
         repository: Primary checkout.
         options: Validated park options.
         execute: Mutate only when true; otherwise return the plan.
+        pixi: Where detached pixi environments live, if anywhere.
 
     Returns:
         One outcome per parkable worktree.
@@ -187,4 +205,4 @@ def park_repository(
             )
             for e in parkable
         )
-    return tuple(park_one(repository, e, options) for e in parkable)
+    return tuple(park_one(repository, e, options, pixi=pixi) for e in parkable)

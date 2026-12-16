@@ -37,6 +37,7 @@ It is not a worktree manager. It does not create, switch, or merge worktrees;
 | `apply` | Removes worktrees selected from a sealed audit, after proving them again. |
 | `park` | Snapshots an unmerged worktree, pushes the snapshot to your own GitHub fork, then removes it. The branch stays. |
 | `dupes` | Read-only. Reports identical files across a repository's checkouts and what cloning them would reclaim. |
+| `envs` | Reports detached pixi environments and what deleting each would really free; `--execute` deletes orphans, and with `--idle-days` unused ones. |
 
 Analysis never writes: no timestamps, no index refresh, no objects in `.git`.
 
@@ -87,7 +88,7 @@ uv tool install git+https://github.com/jf---/worktree-sheriff
 
 Requires Git. `gh` is used for HTTPS GitHub remotes and for `park`;
 [fclones](https://github.com/pkolaczk/fclones) for `dupes`
-(`brew install fclones`). Python 3.12 or newer; macOS and Linux.
+(`brew install fclones`); `lsof` to remove pixi environments. Python 3.12 or newer; macOS and Linux.
 
 ## Use
 
@@ -97,6 +98,7 @@ worktree-sheriff audit ~/Code/repo --output a.json # one repo, sealed ledger
 worktree-sheriff apply a.json --candidate <id>     # preflight
 worktree-sheriff apply a.json --candidate <id> --execute
 worktree-sheriff dupes ~/Code
+worktree-sheriff envs --idle-days 14               # dry run
 ```
 
 Typical audit output:

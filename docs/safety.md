@@ -75,6 +75,9 @@ audited object ID.
     worktree remover. The documentation states this explicitly rather than
     presenting a placeholder check as defense in depth.
 
+Last, it deletes the detached pixi environments installed for that worktree;
+see [Envs](envs.md).
+
 ## Recovery
 
 The receipt keeps the former branch tip reachable:
