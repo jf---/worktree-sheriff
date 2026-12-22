@@ -28,6 +28,7 @@ nav:
   - Park: park.md
   - Dupes: dupes.md
   - Envs: envs.md
+  - Sizes: sizes.md
   - Development: development.md
   - API:
       - Audit: api/audit.md

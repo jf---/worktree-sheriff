@@ -59,3 +59,11 @@ class EnvBlockedError(SheriffError):
 
 class EnvInUseError(SheriffError):
     """Raised when a running process holds files in a pixi environment."""
+
+
+class ScanStoreError(SheriffError):
+    """Raised when a stored size scan cannot be read or does not validate."""
+
+
+class NoPreviousScanError(SheriffError):
+    """Raised when growth needs two scans of a root and fewer are stored."""

@@ -16,10 +16,14 @@ from worktree_sheriff.env_storage import measure
 from worktree_sheriff.envs import locate_store, observe_envs, require_store
 from worktree_sheriff.errors import EnvBlockedError, EnvInUseError
 from worktree_sheriff.evidence import AuditLedger
+from worktree_sheriff.growth import GrowthRow, compare
+from worktree_sheriff.identities import ByteCount
 from worktree_sheriff.ledger import read, write
 from worktree_sheriff.park import park_one
 from worktree_sheriff.park_evidence import ParkOptions
 from worktree_sheriff.park_observe import observe_repository
+from worktree_sheriff.scan_store import ScanStore, default_store
+from worktree_sheriff.size_walk import measure_tree
 
 app = typer.Typer(
     help="Audit, remove or park only evidence-proven Git worktrees.",
@@ -153,6 +157,82 @@ def dupes(
         json_output.write_text(
             "[" + ",".join(report.model_dump_json() for report in reports) + "]\n"
         )
+
+
+MIB = 2**20
+# Default threshold: below 1 GiB a change is noise for a disk-full question.
+DEFAULT_MIN_MIB = 1024.0
+# Directory levels recorded below the root: ~/Code/CADCAM/repo/.worktrees/wt/x
+# is level 5, deep enough to name the payload directory inside a worktree.
+DEFAULT_SCAN_DEPTH = 5
+
+
+def _signed_gib(size: int) -> str:
+    return f"{size / 2**30:+.1f} GiB"
+
+
+def _echo_growth(rows: tuple[GrowthRow, ...], json_output: Path | None) -> None:
+    for row in rows:
+        typer.echo(
+            f"{_signed_gib(row.delta):>11}  {_gib(row.after):>10}  "
+            f"{'  ' * row.level}{row.path or '.'}"
+        )
+    if json_output:
+        report = [row.model_dump(mode="json") | {"delta": row.delta} for row in rows]
+        json_output.write_text(json.dumps(report, indent=2) + "\n")
+
+
+StoreOption = Annotated[Path | None, typer.Option("--store", file_okay=False)]
+MinMibOption = Annotated[float, typer.Option("--min-mib", min=0)]
+JsonOption = Annotated[Path | None, typer.Option("--json")]
+
+
+@app.command()
+def sizes(
+    root: Annotated[Path, typer.Argument(exists=True, file_okay=False)],
+    depth: Annotated[int, typer.Option("--depth", min=1)] = DEFAULT_SCAN_DEPTH,
+    store: StoreOption = None,
+    min_mib: MinMibOption = DEFAULT_MIN_MIB,
+    json_output: JsonOption = None,
+) -> None:
+    """Measure and store allocated bytes per directory; show growth since last scan.
+
+    Read-only below ``root``; writes one scan file to the store.
+    """
+    scans = ScanStore(store or default_store())
+    previous = scans.latest(root)
+    snapshot = measure_tree(root, depth=depth)
+    path = scans.save(snapshot)
+    elapsed = (snapshot.finished - snapshot.started).total_seconds()
+    typer.echo(
+        f"scanned {snapshot.root}: {_gib(snapshot.nodes[''])} "
+        f"in {elapsed:.0f} s -> {path}"
+    )
+    for name in snapshot.unreadable:
+        typer.echo(f"UNREADABLE {name}")
+    if previous is None:
+        typer.echo("first scan of this root: run `sizes` again later for growth")
+        return
+    typer.echo(f"growth since {previous.finished:%Y-%m-%d %H:%M} UTC:")
+    rows = compare(previous, snapshot, min_change=ByteCount(int(min_mib * MIB)))
+    _echo_growth(rows, json_output)
+
+
+@app.command()
+def growth(
+    root: Annotated[Path, typer.Argument(file_okay=False)],
+    store: StoreOption = None,
+    min_mib: MinMibOption = DEFAULT_MIN_MIB,
+    json_output: JsonOption = None,
+) -> None:
+    """Show growth between the two latest stored scans of ``root``. No walk."""
+    before, after = ScanStore(store or default_store()).latest_two(root)
+    typer.echo(
+        f"growth {before.finished:%Y-%m-%d %H:%M} -> "
+        f"{after.finished:%Y-%m-%d %H:%M} UTC:"
+    )
+    rows = compare(before, after, min_change=ByteCount(int(min_mib * MIB)))
+    _echo_growth(rows, json_output)
 
 
 @app.command()

@@ -38,6 +38,8 @@ It is not a worktree manager. It does not create, switch, or merge worktrees;
 | `park` | Snapshots an unmerged worktree, pushes the snapshot to your own GitHub fork, then removes it. The branch stays. |
 | `dupes` | Read-only. Reports identical files across a repository's checkouts and what cloning them would reclaim. |
 | `envs` | Reports detached pixi environments and what deleting each would really free; `--execute` deletes orphans, and with `--idle-days` unused ones. |
+| `sizes` | Read-only below the root. Measures bytes per directory, stores the scan, and shows what grew since the previous one. |
+| `growth` | Shows what grew between the two latest stored scans, without walking. |
 
 Analysis never writes: no timestamps, no index refresh, no objects in `.git`.
 
@@ -99,6 +101,7 @@ worktree-sheriff apply a.json --candidate <id>     # preflight
 worktree-sheriff apply a.json --candidate <id> --execute
 worktree-sheriff dupes ~/Code
 worktree-sheriff envs --idle-days 14               # dry run
+worktree-sheriff sizes ~/Code                      # what grew since last scan
 ```
 
 Typical audit output:

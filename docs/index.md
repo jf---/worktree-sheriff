@@ -39,3 +39,6 @@ See [Safety proof](safety.md) for mutation order and recovery.
 
 [Dupes](dupes.md) reports identical files across a repository's checkouts and
 the space cloning would reclaim. It changes nothing.
+
+[Sizes](sizes.md) stores a scan of bytes per directory and shows what grew
+since the previous scan, which is the first question when a disk fills.
