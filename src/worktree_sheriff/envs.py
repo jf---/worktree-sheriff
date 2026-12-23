@@ -81,6 +81,20 @@ def _pixi_json(executable: str, *arguments: str) -> str:
     return result.stdout
 
 
+def pixi_cache_dir() -> Path | None:
+    """Ask pixi where its cache is, detached environments or not.
+
+    Returns:
+        The directory, or ``None`` when pixi is not installed or has not
+        created it yet.
+    """
+    executable = which("pixi")
+    if executable is None:
+        return None
+    cache_dir = _PixiInfo.model_validate_json(_pixi_json(executable, "info")).cache_dir
+    return cache_dir.resolve() if cache_dir.is_dir() else None
+
+
 def locate_store() -> PixiStore | None:
     """Ask pixi where detached environments live.
 

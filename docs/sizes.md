@@ -13,6 +13,18 @@ pixi run sheriff growth ~/Code --min-mib 100   # smaller changes too
 Neither command writes below the root. `sizes` writes one scan file to the
 store; `--json` writes the growth rows.
 
+## Pixi's cache comes first
+
+`sizes` opens with pixi's cache, wherever the root is: it usually sits outside
+the tree being scanned and is often the largest single consumer of the disk. Each
+of its directories is listed, largest first, and the scan is stored, so
+`growth` on the cache directory works too.
+
+The figures are `du` figures. Pixi clones files between `pkgs`, `cached-envs-v0`
+and the detached `envs`, so `pixi clean cache --conda` can report many GiB
+removed while free space barely moves. [Envs](envs.md) shows what deleting
+environments really frees.
+
 ## What a scan holds
 
 Every directory down to `--depth` levels below the root (default 5, which

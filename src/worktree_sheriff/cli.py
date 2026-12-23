@@ -13,7 +13,12 @@ from worktree_sheriff.discovery import discover_repositories
 from worktree_sheriff.dupes import DupesReport, report_duplicates
 from worktree_sheriff.env_removal import clear_env
 from worktree_sheriff.env_storage import measure
-from worktree_sheriff.envs import locate_store, observe_envs, require_store
+from worktree_sheriff.envs import (
+    locate_store,
+    observe_envs,
+    pixi_cache_dir,
+    require_store,
+)
 from worktree_sheriff.errors import EnvBlockedError, EnvInUseError
 from worktree_sheriff.evidence import AuditLedger
 from worktree_sheriff.growth import GrowthRow, compare
@@ -187,6 +192,24 @@ MinMibOption = Annotated[float, typer.Option("--min-mib", min=0)]
 JsonOption = Annotated[Path | None, typer.Option("--json")]
 
 
+def _echo_pixi_cache(scans: ScanStore) -> None:
+    """Report pixi's cache, usually the largest single consumer, and keep the scan."""
+    cache = pixi_cache_dir()
+    if cache is None:
+        return
+    snapshot = measure_tree(cache, depth=1)
+    scans.save(snapshot)
+    typer.echo(
+        f"pixi cache {snapshot.root}: {_gib(snapshot.nodes[''])} "
+        "as du counts it (clones count per copy; `envs` shows what deleting frees)"
+    )
+    children = [(size, name) for name, size in snapshot.nodes.items() if name]
+    for size, name in sorted(children, reverse=True):
+        typer.echo(f"  {_gib(size):>10}  {name}")
+    for name in snapshot.unreadable:
+        typer.echo(f"UNREADABLE {name}")
+
+
 @app.command()
 def sizes(
     root: Annotated[Path, typer.Argument(exists=True, file_okay=False)],
@@ -197,9 +220,11 @@ def sizes(
 ) -> None:
     """Measure and store allocated bytes per directory; show growth since last scan.
 
-    Read-only below ``root``; writes one scan file to the store.
+    Pixi's cache is measured and reported first. Read-only below ``root`` and the
+    cache; writes one scan file for each to the store.
     """
     scans = ScanStore(store or default_store())
+    _echo_pixi_cache(scans)
     previous = scans.latest(root)
     snapshot = measure_tree(root, depth=depth)
     path = scans.save(snapshot)
